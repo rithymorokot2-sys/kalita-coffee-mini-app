@@ -27,6 +27,8 @@ function App(){
   const [checkout,setCheckout] = useState(false);
   const [customer,setCustomer] = useState({name:"",phone:"",type:"មកយកនៅហាង",note:""});
   const [sent,setSent] = useState(false);
+  const [sending,setSending] = useState(false);
+  const [submitError,setSubmitError] = useState("");
   const [tab,setTab] = useState("menu");
   const cats = ["ទាំងអស់","កាហ្វេ","តែ និង Matcha","ភេសជ្ជៈផ្សេងៗ"];
   const total = cart.reduce((s,x)=>s+x.price*x.qty,0);
@@ -46,11 +48,34 @@ function App(){
     setSelected(null);
   };
   const changeQty = (key,delta)=>setCart(prev=>prev.map(x=>x.key===key?{...x,qty:x.qty+delta}:x).filter(x=>x.qty>0));
-  const submitOrder = () => {
-    const payload={customer,items:cart,total,currency:"USD",createdAt:new Date().toISOString()};
-    const tg=window.Telegram?.WebApp;
-    if(tg?.sendData){tg.sendData(JSON.stringify(payload));setSent(true);}
-    else {console.log("KALITA COFFEE demo order:",payload);setSent(true);}
+  const submitOrder = async () => {
+    if (sending || !cart.length) return;
+    setSending(true);
+    setSubmitError("");
+    const tg = window.Telegram?.WebApp;
+    try {
+      if (!tg?.initData) {
+        throw new Error("សូមបើកកម្មវិធីតាម Telegram Bot ដើម្បីបញ្ជាទិញ។");
+      }
+      const response = await fetch("/api/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          initData: tg.initData,
+          customer,
+          items: cart.map(({id,size,sugar,ice,qty}) => ({id,size,sugar,ice,qty}))
+        })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        throw new Error(result.error || "មិនអាចផ្ញើការកម្ម៉ង់បានទេ។ សូមព្យាយាមម្ដងទៀត។");
+      }
+      setSent(true);
+    } catch (error) {
+      setSubmitError(error.message || "មានបញ្ហាក្នុងការផ្ញើ Order។");
+    } finally {
+      setSending(false);
+    }
   };
 
   return <div className="app">
@@ -69,8 +94,9 @@ function App(){
         <label>របៀបទទួលភេសជ្ជៈ<select value={customer.type} onChange={e=>setCustomer({...customer,type:e.target.value})}><option>មកយកនៅហាង</option><option>ដឹកជញ្ជូន</option></select></label>
         <label>កំណត់សម្គាល់<textarea value={customer.note} onChange={e=>setCustomer({...customer,note:e.target.value})} placeholder="ឧ. មិនដាក់ស្ករ..." rows="3"/></label>
         <div className="total-line"><span>សរុប</span><b>{money(total)}</b></div>
-        <button className="primary full" disabled={!customer.name.trim()||!customer.phone.trim()||!cart.length} onClick={submitOrder}>បញ្ជាក់ការកម្ម៉ង់</button>
-        <p className="tiny">* ការបញ្ជាទិញក្នុងកំណែសាកល្បងនេះនឹងបញ្ជូនទិន្នន័យតាម Telegram WebApp នៅពេលដំឡើងជាមួយ Bot។</p>
+        <button className="primary full" disabled={!customer.name.trim()||!customer.phone.trim()||!cart.length||sending} onClick={submitOrder}>{sending?"កំពុងផ្ញើ...":"បញ្ជាក់ការកម្ម៉ង់"}</button>
+        {submitError&&<p className="tiny" role="alert" style={{color:"#b42318"}}>{submitError}</p>}
+        <p className="tiny">* Order នឹងត្រូវផ្ញើទៅ Telegram ម្ចាស់ហាងតាមប្រព័ន្ធ Backend។</p>
       </section>
       : tab==="cart" ? <section className="page">
         <button className="back" onClick={()=>setTab("menu")}><ArrowLeft size={17}/> បន្តជ្រើសរើស</button><h2>កន្ត្រកកម្ម៉ង់</h2>
